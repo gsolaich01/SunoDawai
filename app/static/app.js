@@ -14,6 +14,10 @@ let route = '',
   noticeTimer, playing = null,
   readPending = false;
 const reviewDrafts = new Map();
+const BrowserSpeech = window.SpeechRecognition || window.webkitSpeechRecognition;
+const MIC_LABEL = '🎤 बोलिए · Ask by voice';
+let speechLang = localStorage.speechLang || 'hi-IN',
+  listening = null;
 let assist = {
     voice_enabled: false,
     medicines: [],
@@ -120,12 +124,14 @@ function wave() {
 
 function home() {
   root.innerHTML = `<section class="hero"><div class="hero-copy"><p class="eyebrow">Family care desk</p>
-    <h1>Medicine instructions,<br><em>spoken in Hindi.</em></h1>
-    <p class="sub">Check the prescription once. Let your family hear the words you approved, in Hindi.</p></div>
-    <div class="voice-art"><div class="kicker">Hindi voice preview</div><div class="soundwave" aria-hidden="true">${wave()}</div>
+    <h1>Medicine instructions,<br><em>in your language.</em></h1>
+    <p class="sub">Check the prescription once. Then ask out loud in English, Hindi or Punjabi, and hear the answer in the same language.</p></div>
+    <div class="voice-art"><div class="kicker">Voice preview · आवाज़</div><div class="soundwave" aria-hidden="true">${wave()}</div>
     <div class="voice-row"><div><strong lang="hi">सुनो दवाई</strong><small>Listen to the welcome message</small></div><button class="circle" data-act="welcome" aria-label="Play or stop Hindi welcome">▶︎</button></div></div></section>
     <div class="section-head"><h2>Choose a prescription</h2></div>
-    <div class="choices"><button class="choice" data-act="upload"><span class="tile" aria-hidden="true">↑</span><span><strong>Upload a prescription photo</strong><small>JPG, PNG or WebP · Read with Gemini, then you check it</small></span><span class="arrow">→</span></button></div>
+    ${(!care.live_enabled && !care.voice_enabled)?'<p class="callout demo-banner"><strong>Demo mode · no API keys set.</strong> The fictional demo prescription, questions in English, Hindi and Punjabi, and the built-in voice all work. Photo upload and Sarvam voice switch on when keys are added.</p>':''}
+    <div class="choices"><button class="choice" data-act="demo"><span class="tile" aria-hidden="true">℞</span><span><strong>Try the demo prescription</strong><small>Fictional · works with no keys</small></span><span class="arrow">→</span></button>
+    <button class="choice" data-act="upload"><span class="tile" aria-hidden="true">↑</span><span><strong>Upload a prescription photo</strong><small>JPG, PNG or WebP · Read with Gemini, then you check it</small></span><span class="arrow">→</span></button></div>
     ${care.plan ? '<div class="current"><button class="link" data-act="resume">Resume current review →</button></div>':''}
     <p class="foot">Prototype for fictional or de-identified prescriptions. Reminders appear while patient view is open.</p>`;
 }
@@ -252,7 +258,7 @@ async function load() {
   }
 }
 async function refreshPatient() {
-  if (route !== 'patient' || readPending || document.hidden || rec) return;
+  if (route !== 'patient' || readPending || document.hidden || rec || listening) return;
   const seq = generation;
   readPending = true;
   try {
@@ -272,20 +278,22 @@ async function refreshPatient() {
 
 function answerBlock() {
   if (!qa) return '';
-  return `<div class="quote"><small>आपने कहा · What I heard</small><br><strong lang="hi">${escapeHTML(qa.transcript)}</strong></div>
+  return `<div class="quote"><small>${qa.live?'सुन रहा हूँ · Listening…':'आपने कहा · What I heard'}</small><br><strong lang="hi">${escapeHTML(qa.transcript)}</strong></div>
     ${qa.thinking?'<p class="muted">जवाब ढूँढ रहा हूँ… · Finding the answer…</p>':`${qa.notice?'<p class="callout">'+escapeHTML(qa.notice)+'</p>':''}<p class="answer">${escapeHTML(qa.answer)}</p>`}${qa.audio?'<button class="btn listen" data-act="replay">▶︎ फिर से सुनो · Play again</button>':''}`;
 }
 
 function askPanel() {
   const voice = assist.voice_enabled,
+    browser = !voice && !!BrowserSpeech,
     open = assist.questions.filter(q => !q.answered);
   const title = id => assist.medicines.find(m => m.id === id)?.title;
   return `<section class="panel ask"><p class="eyebrow">आवाज़ से पूछें · Ask by voice</p><h2 lang="hi">अपनी दवाई के बारे में पूछिए</h2>
     <p class="sub" lang="hi">जैसे: “पैरासिटामोल कब लेनी है?” · “सुबह कौन सी दवाई लेनी है?”</p>
-    <button class="btn mic" data-act="mic" ${voice?'':'disabled'}>${rec?.purpose==='ask'?'■ रोकें · Stop':'🎤 बोलिए · Ask by voice'}</button>
-    <p class="tiny muted">${voice?'Your voice is sent to Sarvam AI to understand it. Answers only repeat what is written on your prescription or what a doctor, pharmacist or caregiver told you.':'Voice is off because SARVAM_API_KEY is not set. You can type your question below.'}</p>
+    ${browser?`<div class="langs" role="group" aria-label="Language you will speak">${[['en-IN','English'],['hi-IN','हिन्दी'],['pa-IN','ਪੰਜਾਬੀ']].map(([c,l])=>`<button type="button" class="chip ${c===speechLang?'active':''}" data-act="speechLang" data-lang="${c}">${l}</button>`).join('')}</div>`:''}
+    <button class="btn mic" data-act="mic" ${voice||browser?'':'disabled'}>${rec?.purpose==='ask'||listening?'■ रोकें · Stop':MIC_LABEL}</button>
+    <p class="tiny muted">${voice?'Your voice is sent to Sarvam AI to understand it.':browser?'Your browser’s own speech recognition turns your voice into text (Chrome sends it to Google). Pick the language you will speak.':'Voice needs Chrome or Edge, or a SARVAM_API_KEY. You can type your question below.'} Answers only repeat what is written on your prescription or what a doctor, pharmacist or caregiver told you.</p>
     <div id="qa" aria-live="polite">${answerBlock()}</div>
-    <details ${voice?'':'open'}><summary class="link tiny">लिखकर पूछें · Type instead</summary>
+    <details ${voice||browser?'':'open'}><summary class="link tiny">लिखकर पूछें · Type instead</summary>
     <form id="askForm" class="inline-form"><input name="text" required maxlength="500" lang="hi" autocomplete="off" placeholder="अपना सवाल लिखिए"><button class="btn" type="submit">पूछें</button></form></details>
     ${open.length?`<div class="section-head"><strong lang="hi">डॉक्टर से पूछने के सवाल · Ask your doctor</strong></div>${open.map(q=>`<div class="quote">${escapeHTML(q.text)}${q.line_id&&title(q.line_id)?' <small>· '+escapeHTML(title(q.line_id))+'</small>':''} <button class="link tiny" data-act="addNote" data-id="${q.id}">जवाब जोड़ें · Add the answer</button></div>`).join('')}`:''}
     ${assist.notes.length?`<div class="section-head"><strong lang="hi">जोड़े गए जवाब · Confirmed answers</strong></div>${assist.notes.map(n=>`<div class="quote"><span lang="hi">${escapeHTML(n.text)}</span><br><small>${escapeHTML(n.source_hi)} · ${escapeHTML(assist.medicines.find(m=>m.id===n.line_id)?.title||'')}</small></div>`).join('')}`:''}
@@ -329,6 +337,10 @@ async function startRecording(purpose) {
   };
 }
 function cancelRecording() {
+  if (listening) {
+    listening.abort();
+    listening = null;
+  }
   if (!rec) return;
   clearTimeout(rec.timer);
   rec.recorder.stop();
@@ -397,7 +409,92 @@ async function showAnswer(reply) {
     /* autoplay can be blocked: the replay button still works */
   }
 }
+function showLive(text) {
+  qa = {
+    transcript: text,
+    answer: '',
+    audio: null,
+    live: true
+  };
+  const area = document.querySelector('#qa');
+  if (area) area.innerHTML = answerBlock();
+}
+
+function recognise(button, onText, idleLabel) {
+  /* The browser's own speech recognition: no key, no server. Shows words as they are spoken. */
+  if (listening) {
+    listening.stop();
+    return;
+  }
+  if (!BrowserSpeech) throw new Error('This browser has no speech recognition. Use Chrome or Edge, or type instead.');
+  stopVoice();
+  const r = new BrowserSpeech();
+  r.lang = speechLang;
+  r.interimResults = true;
+  r.continuous = false;
+  let heard = '';
+  r.onresult = e => {
+    heard = Array.from(e.results).map(x => x[0].transcript).join(' ');
+    onText(heard, false);
+  };
+  r.onerror = e => {
+    if (!['no-speech', 'aborted'].includes(e.error)) notify(e.error === 'not-allowed' ? 'Microphone is blocked. Allow it in the browser, or type instead.' : 'Speech recognition stopped (' + e.error + '). Please try again or type.', true);
+  };
+  r.onend = async () => {
+    listening = null;
+    button.textContent = idleLabel;
+    if (!heard.trim()) return notify('I could not hear that. Please try again.', true);
+    try {
+      await onText(heard.trim(), true);
+    } catch (err) {
+      notify(err.message, true);
+    }
+  };
+  listening = r;
+  r.start();
+  button.textContent = '■ रोकें · Stop';
+}
+
+function browserAsk(button) {
+  recognise(button, async (text, final) => {
+    const typed = document.querySelector('#askForm input');
+    if (typed) typed.value = text;
+    if (!final) return showLive(text);
+    qa = {
+      transcript: text,
+      answer: '',
+      audio: null,
+      thinking: true
+    };
+    document.querySelector('#qa').innerHTML = answerBlock();
+    try {
+      await showAnswer(await post('/api/ask', {
+        text,
+        language: speechLang
+      }));
+    } finally {
+      if (qa?.thinking) {
+        qa.thinking = false;
+        qa.answer = 'Could not get an answer. Please try again.';
+        const area = document.querySelector('#qa');
+        if (area) area.innerHTML = answerBlock();
+      }
+    }
+  }, MIC_LABEL);
+}
+
+function browserDictate(button) {
+  const box = button.closest('form').elements.text,
+    idle = button.textContent;
+  recognise(button, (text, final) => {
+    box.value = text;
+    if (final) box.dispatchEvent(new Event('input', {
+      bubbles: true
+    }));
+  }, idle);
+}
 async function micAsk(button) {
+  if (!assist.voice_enabled) return browserAsk(button);
   if (!rec) {
     await startRecording('ask');
     if (rec) button.textContent = '■ रोकें · Stop';
@@ -441,8 +538,8 @@ function clarifyDialog(id) {
     ${row.reasons.length?`<ul class="reasons">${row.reasons.map(r=>`<li>${escapeHTML(r)}</li>`).join('')}</ul>`:''}
     <p class="sub">Ask the doctor or pharmacist what this means, then say or type exactly what they told you.</p>
     <form id="clarifyForm" data-line="${id}">
-    <button class="btn mic" type="button" data-act="noteMic" ${voice?'':'disabled'}>🎤 बोलिए · Say it</button>
-    ${voice?'':'<p class="tiny muted">Voice is off (no SARVAM_API_KEY). Type instead.</p>'}
+    <button class="btn mic" type="button" data-act="noteMic" ${voice||BrowserSpeech?'':'disabled'}>🎤 बोलिए · Say it</button>
+    ${voice||BrowserSpeech?'':'<p class="tiny muted">Voice needs Chrome or Edge, or a SARVAM_API_KEY. Type instead.</p>'}
     <label class="field">What they said (check and edit) · जो बताया गया
     <textarea name="text" required maxlength="500" lang="hi" placeholder="बोलकर या लिखकर">${escapeHTML(row.clarification||'')}</textarea></label>
     <button class="link tiny" type="button" data-act="noteListen">▶︎ सुनो · Listen to it back</button>
@@ -467,6 +564,7 @@ function noteDialog(questionId) {
     <button class="btn" type="submit">Save answer</button></form>`);
 }
 async function noteMic(button) {
+  if (!care.voice_enabled && !assist.voice_enabled) return browserDictate(button);
   if (!rec) {
     await startRecording('note');
     if (rec) button.textContent = '■ रोकें · Stop';
@@ -489,7 +587,7 @@ async function noteMic(button) {
 }
 
 function uploadDialog() {
-  if (!care.live_enabled) return modal('<h2>Upload a photo</h2><p class="sub">Photo reading is not set up. Add GEMINI_API_KEY to the .env file and restart the app.</p>');
+  if (!care.live_enabled) return modal('<h2>Upload a photo</h2><p class="sub">Gemini key not set. Photo upload needs GEMINI_API_KEY in the .env file. The demo prescription works without it.</p>');
   modal(`<h2>Upload a photo</h2><form id="uploadForm"><label class="field">De-identified prescription image<input name="file" type="file" required accept="image/jpeg,image/png,image/webp"></label><p class="tiny muted">JPG, PNG or WebP · Up to 5 MB</p><label class="check"><input name="consent" type="checkbox" required>I have permission to send this de-identified photo to Google Gemini for transcription.</label>${care.plan?'<p class="callout">A successful upload will replace this browser’s current plan and responses.</p>':''}<button class="btn">Read prescription</button></form>`);
 }
 async function viewSource(id) {
@@ -522,6 +620,18 @@ async function clickAction(button) {
     id = button.dataset.id;
   if (act === 'welcome') return play('/static/welcome-hi.wav', button);
   if (act === 'mic') return micAsk(button);
+  if (act === 'speechLang') {
+    speechLang = button.dataset.lang;
+    localStorage.speechLang = speechLang;
+    return patientScreen();
+  }
+  if (act === 'demo' && care.plan) return modal('<h2>Load the demo prescription?</h2><p class="sub">This replaces the current plan and its notes for this browser.</p><div class="actions"><button class="btn" data-act="replaceDemo">Replace with the demo</button><button class="quiet" data-act="resume">Keep current plan</button></div>');
+  if (act === 'demo' || act === 'replaceDemo') {
+    await post('/api/demo', {
+      previous_id: care.plan?.id ?? null
+    });
+    return navigate('review');
+  }
   if (act === 'noteMic') return noteMic(button);
   if (act === 'replay' && qa?.audio) return playBase64(qa.audio, button);
   if (act === 'addNote') return noteDialog(id);

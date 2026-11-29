@@ -28,10 +28,11 @@ from pydantic import AwareDatetime, BaseModel, Field
 from .medvoice.gemini_extract import extract_image
 from .medvoice.review import review_extraction
 from .medvoice.schemas import ConfirmedMedicine
-from . import assistant, sarvam
+from . import assistant, demo, sarvam
 from .assistant import Source
 from .session import session
 from .store import initialize, review_item, transaction
+from .keys import key as env_key
 from .language import localize
 from .voice import ASSETS, audio_for, language_code
 
@@ -76,6 +77,10 @@ def home(suno_session: str | None = Cookie(None)):
             max_age=60 * 60 * 24 * 30,
         )
     return response
+
+
+class Start(BaseModel):
+    previous_id: str | None = None
 
 
 class Edit(BaseModel):
@@ -152,9 +157,15 @@ def review(owner=Depends(session)):
     return dict(
         plan=dict(plan) if plan else None,
         items=items,
-        live_enabled=bool(os.getenv("GEMINI_API_KEY")),
+        live_enabled=bool(env_key("GEMINI_API_KEY")),
         voice_enabled=sarvam.enabled(),
     )
+
+
+@app.post("/api/demo")
+def load_demo(data: Start, owner=Depends(session)):
+    """The built-in fictional prescription: the whole app works with no keys and no photo."""
+    return replace_plan(owner, data.previous_id, demo.demo_medicines(), demo.demo_image_jpeg())
 
 
 @app.get("/api/source")
@@ -175,10 +186,10 @@ def upload(
     previous_id: str | None = Form(None),
     owner=Depends(session),
 ):
-    if not os.getenv("GEMINI_API_KEY"):
+    if not env_key("GEMINI_API_KEY"):
         raise HTTPException(
             503,
-            "Photo reading is not set up. Add GEMINI_API_KEY to the .env file and restart.",
+            "Gemini key not set. Photo upload needs GEMINI_API_KEY in the .env file; the demo prescription works without it.",
         )
     if not consent:
         raise HTTPException(

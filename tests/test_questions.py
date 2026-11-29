@@ -65,7 +65,7 @@ class TimeOfDayTests(unittest.TestCase):
 
     def test_x_y_z_counts_are_spoken_for_the_slot_with_a_check_note(self):
         text = compose_answer([med("Tab. D", "1-0-1")], [], ask(tod="morning")).text
-        self.assertIn("Tablet D: 1 in the morning", text)
+        self.assertIn("Tablet D: 1 dose in the morning", text)
         self.assertIn(assistant.GLOSSARY_NOTE, text)
         self.assertNotIn("1-0-1", text)
 

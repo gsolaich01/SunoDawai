@@ -11,6 +11,8 @@ import os
 
 import httpx
 
+from .keys import key as env_key
+
 
 class SarvamError(Exception):
     """Any failure talking to Sarvam. Messages never contain the API key."""
@@ -21,7 +23,7 @@ def _env(name: str, default: str) -> str:
 
 
 def enabled() -> bool:
-    return bool(os.getenv("SARVAM_API_KEY"))
+    return bool(env_key("SARVAM_API_KEY"))
 
 
 def _client() -> httpx.Client:
@@ -31,7 +33,7 @@ def _client() -> httpx.Client:
 
 
 def _key() -> str:
-    key = os.getenv("SARVAM_API_KEY")
+    key = env_key("SARVAM_API_KEY")
     if not key:
         raise SarvamError("SARVAM_API_KEY is not set")
     return key

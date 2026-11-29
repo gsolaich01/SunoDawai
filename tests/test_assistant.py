@@ -163,7 +163,7 @@ class ComposeTests(unittest.TestCase):
         morning = line(raw_schedule="1-0-1")
         other = dict(line(raw_name="Cetirizine", raw_schedule="0-0-1"), id="L2")
         answer = assistant.compose_answer([morning, other], [], ask("when", ids=(), tod="morning"))
-        self.assertIn("Paracetamol 500 mg: 1 in the morning", answer.text)
+        self.assertIn("Paracetamol 500 mg: 1 dose in the morning", answer.text)
         self.assertNotIn("Cetirizine", answer.text)
 
     def test_which_medicine_when_several_and_none_named(self):
@@ -216,7 +216,7 @@ class KeywordMapTests(unittest.TestCase):
         lines = [line(raw_schedule="0-0-1", raw_food="after dinner")]
         m = assistant.keyword_map("शाम को after dinner कौन सी दवाई लेनी है", self.meds)
         answer = assistant.compose_answer(lines, [], m)
-        self.assertIn("1 at night", answer.text)
+        self.assertIn("1 dose at night", answer.text)
         self.assertIn("after dinner", answer.text)
 
 
@@ -356,7 +356,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(
             other.post("/api/notes", json=dict(
                 line_id=line_id, text="x", source="doctor", confirmed=True)).status_code, 404)
-        self.assertIn("There is no prescription yet", self.ask("कब लेनी है", other).json()["answer"])
+        self.assertIn("There is no prescription yet", self.ask("When do I take it?", other).json()["answer"])
 
     def test_replacing_the_plan_removes_its_notes_and_questions(self):
         self.ask("Sample A दूध के साथ लेनी है?")

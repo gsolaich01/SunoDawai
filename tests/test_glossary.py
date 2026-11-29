@@ -48,11 +48,13 @@ class ExpandTests(unittest.TestCase):
         self.assertEqual(glossary.expand("TDS PC", True), "three times a day after food")
 
     def test_x_y_z_counts(self):
-        self.assertEqual(glossary.expand("1-0-1", True), "1 in the morning and 1 at night")
+        self.assertEqual(glossary.expand("1-0-1", True), "1 dose in the morning and 1 dose at night")
         self.assertEqual(
-            glossary.expand("1-1-1", True), "1 in the morning and 1 in the afternoon and 1 at night"
+            glossary.expand("1-1-1", True),
+            "1 dose in the morning and 1 dose in the afternoon and 1 dose at night",
         )
-        self.assertEqual(glossary.expand("0-0-1", True), "1 at night")
+        self.assertEqual(glossary.expand("2-0-1", True), "2 doses in the morning and 1 dose at night")
+        self.assertEqual(glossary.expand("0-0-1", True), "1 dose at night")
 
     def test_durations(self):
         self.assertEqual(glossary.expand("x 3 days", True), "for 3 days")

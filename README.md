@@ -1,64 +1,112 @@
-# SunoDawai
+# SunoDawai (सुनो दवाई)
 
-SunoDawai is a local, voice-first medicine companion prototype. A caregiver checks a source prescription and approves the exact Hindi text to play. The patient can replay it and respond to a one-time reminder. Use fictional or de-identified examples for evaluation.
+A **voice-first medicine companion** for people who cannot easily read a prescription: older
+relatives, patients who read only a regional language, families managing someone else's medicines.
+Upload a prescription, ask out loud *"which medicines do I take in the morning?"* in **English,
+Hindi or Punjabi** (11 languages with a key), and hear the answer back in the same language.
 
-## Run with Docker
+> Hackathon prototype. Use fictional or de-identified prescriptions only. It is not medical
+> advice and must not be relied on for real dosing decisions.
 
-From the folder containing `docker-compose.yml`, run:
+## Run it (one command, no keys, no .env)
 
 ```sh
 docker compose up --build
 ```
 
-Open **http://localhost:6670**. The app listens on port 6670 inside the container too. The first build needs internet for the base image and Python packages. Put your keys in a `.env` file next to `docker-compose.yml` (see below); photo reading needs `GEMINI_API_KEY`, and voice needs `SARVAM_API_KEY`. The named volume retains data across restarts. If another app is using port 6670, set SUNO_PORT to a free port before starting Compose (this changes only the port on your computer; avoid 6665–6669, which browsers block). To stop, run `docker compose down`. Use the same browser on the same origin to reopen the plan.
+Open **http://localhost:6670** and press **Try the demo prescription**. That is it: the app starts
+and works with **no API keys and no `.env` file**.
 
-## Try the prototype
+Judges' 90-second path:
+1. **Try the demo prescription** (a fictional clinic's prescription with six medicines).
+2. Open **Patient view** and press the mic (Chrome or Edge). Pick *English / हिन्दी / ਪੰਜਾਬੀ* and
+   ask *"which medicines do I take in the morning?"* (or type it). The words appear as you speak, and the
+   answer is shown and spoken in the same language.
+3. Back in **Caregiver** view, entry 6 (Metformin) is flagged because its strength is smudged. Press
+   **Add the clarification**, enter what the "doctor" said, then confirm it for the patient.
 
-1. Choose **Upload a prescription photo** and pick a JPG, PNG or WebP of a fictional or de-identified prescription (tick the permission box). `tests/fixtures/prescription.png` is a fictional two-medicine example you can upload to try the flow. The welcome button plays an independent Hindi greeting.
-2. Compare each entry with **View source**. Choose **Flag for clarification** on any entry the photo does not make clear. Unresolved entries cannot be approved through the backend.
-3. Check the Hindi wording you type and the one-time reminder time. **Listen to draft wording** plays exactly what is in the text box. Tick the confirmation and choose **Confirm for patient**.
-4. Open **Patient view** and press **सुनो · Listen**. Only the approved occurrence appears. **Edit confirmed entry** in caregiver view withdraws its audio and reminder until reconfirmation.
-5. A reminder’s controls appear when it is due. Before then use **Preview reminder** to see it; responses (**बाद में** snooze ten minutes, **ले ली** taken) open at the scheduled time. Refresh to verify persistence.
+If port 6670 is busy, run `SUNO_PORT=8080 docker compose up --build`.
 
-The time picker uses the device’s local timezone. Each entry creates one dated occurrence. Patient view checks for changes every 4.5 seconds while visible. Background phone notifications, automatic speech at the scheduled time, repeated schedules, separate user accounts and cross-device sharing are outside this build. Do not rely on this prototype for real-world dosing decisions. A caregiver and patient share one browser session. Held source ambiguities remain blocked throughout the prototype.
+## Hackathon requirements checklist
 
-## Photo transcription
+| Requirement | Where / how to check |
+|---|---|
+| Public GitHub project | This repository. |
+| `docker-compose.yml` starts the app with one command | `docker compose up --build` |
+| Opens on a port that shows the app, not a default page | `ports: "6670:6670"` in `docker-compose.yml` -> http://localhost:6670 shows the SunoDawai main screen |
+| Starts and shows its main screen with **no secret keys** | No key or `.env` is needed; the demo prescription works end to end. Features that need a key say **"key not set"** (photo upload, Sarvam voice). |
+| `.env.example` with placeholder values; starts **without** a `.env` | `.env.example` (placeholders; an unedited copy is treated as "not set"). `.env` is git-ignored and never committed. |
+| Own code, about 300+ lines, not a small edit of a starter | About 5,700 lines written here (app, web app, tests, scripts). `app/medvoice/` began as the supplied starter and was substantially extended; see *Code provenance*. |
+| Tested from a clean copy of the repository | Built and started from an export of the tracked files only (no `.env`), with no keys set. |
 
-Photo upload needs `GEMINI_API_KEY`; without it the upload screen says so and no plan can be loaded. Set it in a local ignored `.env` file (or your shell) and restart. Optionally set `GEMINI_MODEL` to a vision and structured-output model available on your account. The configured default is `gemini-3.1-flash-lite`. New uploads are sent to Google only after the user confirms permission. One JPEG, PNG or WebP up to 5 MiB / 15 megapixels is supported. The server re-encodes the image, strips metadata, requests structured transcription and applies the review gate. If transcription fails, the previous plan stays intact. There is no built-in sample plan, and a live photo never receives made-up text as a fallback.
+Still needed outside the code: the YouTube demo video (3 minutes or less) and the PDF pitch deck.
 
-Hindi speech uses Sarvam AI when `SARVAM_API_KEY` is set and falls back to local eSpeak NG otherwise. Edited words are rendered and versioned with the approved entry. The voice is synthetic. The full spoken wording, including name and strength, is supplied or checked by the caregiver. The app does not translate, infer clock times from abbreviations, or generate clinical advice; the only interpretation is the fixed, clearly labelled shorthand table described under Voice questions.
+## What works with and without keys
 
-## Voice questions (Sarvam AI)
+| Feature | No keys (default) | With keys in `.env` |
+|---|---|---|
+| Main screen, review, approval, clarification flow | yes | yes |
+| Prescription | built-in fictional demo | **photo upload** read by Gemini (`GEMINI_API_KEY`) |
+| Speaking a question | your browser's speech recognition (Chrome/Edge; Google processes the audio) | Sarvam speech-to-text, language auto-detected (`SARVAM_API_KEY`) |
+| Typing a question | yes | yes |
+| Answers in | **English, Hindi, Punjabi** from a built-in phrase table | **11 languages** via Sarvam translation |
+| Voice that speaks answers | built-in eSpeak voice (robotic) | Sarvam natural voices |
 
-The patient view opens with a large **Ask by voice** button. Typing is optional. Set `SARVAM_API_KEY` to turn voice on; without it you can still type questions, and answers are spoken with the local eSpeak voice.
+If a feature needs a key it says **"key not set"** instead of failing. Copy `.env.example` to `.env`
+to add keys; it is git-ignored. Never commit real keys.
 
-- **Speech to text:** Sarvam `saaras:v4`, language auto-detected (Hindi, English, Punjabi and others). Override with `SARVAM_STT_MODEL` / `SARVAM_STT_LANGUAGE`.
-- **Text to speech:** Sarvam `bulbul:v3`, speaker `shubh`. Override with `SARVAM_TTS_MODEL` / `SARVAM_TTS_SPEAKER` (a speaker must match its model). If Sarvam fails, the local eSpeak voice is used.
-- **Question mapping:** Sarvam `sarvam-105b-conversations` (`SARVAM_LLM_MODEL`) is asked only to map a question to the patient’s own medicine ids and a question type, using strict JSON. If it returns anything unexpected, or is down, a keyword matcher is used instead.
+## How it avoids inventing medical information
 
-**Nothing is invented.** The language model never writes what is spoken. Answers are built by code from only two sources: fields extracted from the patient’s own prescription, quoted as written, and notes that a person confirmed, quoted with who said it and when. A field that is not written says so; a field that is written but unclear is not read out. Common shorthand (BD, TDS, AC, `1-0-1`) gets a labelled “usual meaning, confirm with your pharmacist” line from a fixed table; ambiguous ones (OD) are not expanded. Answers read straight from a photo carry a notice that nobody has checked them yet.
+* **A language model never writes what you hear.** It only maps a question to one of *your* medicines
+  and a question type (strict JSON, validated). Plain code builds every answer from the stored
+  prescription and from notes a person confirmed. Anything else becomes *"ask your doctor"*, saved to a
+  list, never a guess.
+* **A fixed glossary, not guesses.** `Tab.`→tablet, `Syp.`→syrup, `BD`→twice a day, `1-0-1`→1 dose in the
+  morning and 1 dose at night, `x 3 days`→for 3 days. `OD` means once a day only for oral medicines; for eye
+  products or an unknown form it stays flagged. `QD`, `OU`, `OS` always need a person.
+* **All or nothing translation.** Medicine names are protected, every number must survive, and if any
+  English word would be left over the answer is given in English instead of a mixed sentence. The
+  built-in Hindi and Punjabi phrases were machine-translated once, then reviewed and corrected by hand
+  (for example teaspoon vs tablespoon and dose counts, see `scripts/generate_phrases.py`).
+* **A human stays in charge.** Unreadable or missing fields block approval until a doctor's or
+  pharmacist's clarification is recorded; the caregiver confirms the final wording.
 
-When a question is not answered by the prescription (for example “can I take it with milk?”), the app says so, saves it under **Ask your doctor**, and does not guess. After the patient asks the doctor, pharmacist or caregiver, anyone can press **Add the answer**, say it, check the transcript, listen to it back, pick who said it and confirm. Only then is it saved and quoted on later questions.
-
-Voice recordings go to Sarvam AI (the browser asks once). Questions and confirmed notes stay in the local database and are deleted when the plan is replaced.
-
-## Storage and demo boundaries
-
-The browser receives an opaque HttpOnly session cookie. SQLite stores the approved plan, source, audio and responses in the Docker volume. This local demo uses no accounts. Its two views share their session permissions. Closing a tab keeps the data. Replacing the plan deletes the previous plan and responses for that browser after confirmation. Losing the cookie loses browser access. The container exposes the app on localhost by default; use fictional data for this prototype.
-
-## Run without Docker (Python 3.12)
+## Tests
 
 ```sh
-python -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements.txt
-python -m uvicorn app.main:app --port 6670
+python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+python -m unittest discover -s tests          # offline: Gemini and Sarvam are mocked
 ```
 
-## Verification
+## Layout
 
-`python -m unittest discover -s tests` runs the whole suite offline, with Gemini and Sarvam mocked and the local eSpeak voice for audio. It covers upload errors, the review gate, approval, speech, revisions, snooze, concurrent responses, session isolation, plan replacement, the Sarvam client (mock transport) and voice questions. The GitHub Actions workflow runs the same tests, then builds with Docker Compose and waits for the health check.
+```
+app/main.py            API, sessions, approval and reminders
+app/assistant.py       question mapping, plain-language answers, doctor's-answer notes
+app/language.py        language detection, Sarvam translation, built-in phrase table
+app/medvoice/          extraction schema + prompt, review rules, glossary (starter code, extended)
+app/demo.py            the fictional demo prescription
+app/phrases.json       built-in English/Hindi/Punjabi phrase table (text only)
+app/sarvam.py          Sarvam speech, voice, translation and language-id client
+app/voice.py           speech output: Sarvam, or local eSpeak without a key
+app/static/            single-page web app (no framework)
+scripts/               developer tools to regenerate phrases.json and the demo image
+tests/                 unit and end-to-end tests
+```
 
 ## Code provenance
 
-The supplied MedVoice Day 1 starter contributed the extraction schema, prompt, abbreviation checks, review rules and the optional Gemini adapter in `app/medvoice/`. The adapter’s model setting and timeout were adjusted here. This prototype adds the FastAPI application, transactional SQLite store, caregiver and patient interfaces, local Hindi voice rendering, reminders, fixtures, automated checks and Docker packaging. The new implementation was created with AI coding assistance. Describe authorship and starter reuse accurately when entering the hackathon.
+`app/medvoice/` began as the supplied "MedVoice Day 1" starter (extraction schema, prompt, abbreviation
+checks, review rules, Gemini adapter); it was changed substantially here (field status, glossary,
+review rules, model). Everything else, including the FastAPI app, SQLite store, caregiver and patient
+screens, voice questions, clarification flow, language and translation layer, demo mode, tests and
+Docker packaging, was written during the hackathon with AI coding assistance.
+
+## Limits
+
+* Machine translation can lose nuance in free text; numbers and medicine names are protected.
+* Browser speech recognition needs Chrome or Edge and an internet connection; it needs you to pick the
+  language. Punjabi recognition quality varies.
+* Reminders only work while the patient view is open (no background notifications).
+* One browser session is both caregiver and patient (no accounts); data is stored in a local SQLite volume.
+# SunoDawai

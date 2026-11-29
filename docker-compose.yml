@@ -2,7 +2,7 @@ services:
   web:
     build: .
     ports:
-      - "127.0.0.1:${SUNO_PORT:-6670}:6670"
+      - "${SUNO_PORT:-6670}:6670"
     environment:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
@@ -11,6 +11,7 @@ services:
       SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v3}
       SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-shubh}
       SARVAM_LLM_MODEL: ${SARVAM_LLM_MODEL:-sarvam-105b-conversations}
+      SARVAM_TRANSLATE_MODEL: ${SARVAM_TRANSLATE_MODEL:-sarvam-translate:v1}
     volumes:
       - suno-data:/data
     healthcheck:

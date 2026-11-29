@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 
+from ..keys import key as env_key
 from .prompts import EXTRACTION_PROMPT
 from .schemas import PrescriptionExtraction
 
@@ -21,10 +22,10 @@ def extract_image(path: str | Path, model: str | None = None) -> PrescriptionExt
     }.get(path.suffix.lower())
     if mime is None:
         raise ValueError("Supported: jpg/jpeg/png/webp")
-    if not os.getenv("GEMINI_API_KEY"):
+    if not env_key("GEMINI_API_KEY"):
         raise RuntimeError("Set GEMINI_API_KEY for live extraction")
     with genai.Client(
-        api_key=os.environ["GEMINI_API_KEY"],
+        api_key=env_key("GEMINI_API_KEY"),
         http_options=types.HttpOptions(timeout=45000),
     ) as client:
         response = client.models.generate_content(

@@ -45,6 +45,13 @@ LOOSE_FORM = re.compile(r"\b(tabs?|caps?|syp|syr)\b\.?", re.I)
 LOOSE_FORM_WORD = {"tab": "tablet", "tabs": "tablets", "cap": "capsule", "caps": "capsules", "syp": "syrup", "syr": "syrup"}
 DURATION = re.compile(r"(?:(x|×|for)\s*)?(\d+)\s*(days?|d|weeks?|wks?|w|months?)\b", re.I)
 DURATION_WORD = {"d": "days", "w": "weeks", "m": "months"}
+SPOON = re.compile(r"(?<![\d.])(\d+)\s*(tsp|tbsp)\b\.?", re.I)
+SPOON_WORD = {"tsp": "teaspoon", "tbsp": "tablespoon"}
+
+
+def dose_phrase(count: str, when: str) -> str:
+    """'1 dose in the morning' / '2 doses at night': never a bare number, never a clock time."""
+    return f"{count} dose {when}" if int(count) == 1 else f"{count} doses {when}"
 
 
 def detect_form(name: str | None, dose: str | None = None) -> str | None:
@@ -101,16 +108,19 @@ def expand(text: str, oral: bool) -> str:
         return FREQUENCY[token] if token in FREQUENCY and (token != "OD" or oral) else match.group(0)
 
     def count(match):
-        parts = [f"{n} {SLOT_LABEL[i]}" for i, n in enumerate(match.groups()) if int(n)]
+        parts = [dose_phrase(n, SLOT_LABEL[i]) for i, n in enumerate(match.groups()) if int(n)]
         return " and ".join(parts) if parts else match.group(0)
 
     def duration(match):
         lead, number, unit = match.group(1), match.group(2), match.group(3).lower()
         if not lead and match.group(0).strip() != text.strip():
             return match.group(0)  # "after 3 days" in a sentence: leave it alone
-        return (f"for {number} " if lead else f"{number} ") + DURATION_WORD[unit[0]]
+        word = DURATION_WORD[unit[0]]
+        word = word[:-1] if int(number) == 1 else word  # "1 day", "2 days"
+        return (f"for {number} " if lead else f"{number} ") + word
 
     out = TOKEN.sub(term, text)
     out = PATTERN.sub(count, out)
     out = DURATION.sub(duration, out)
+    out = SPOON.sub(lambda m: f"{m.group(1)} {SPOON_WORD[m.group(2).lower()]}" + ("" if m.group(1) == "1" else "s"), out)
     return LOOSE_FORM.sub(lambda m: LOOSE_FORM_WORD[m.group(1).lower()], out)

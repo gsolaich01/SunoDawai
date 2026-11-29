@@ -58,13 +58,35 @@ TYPE_WORDS = [
     ("food", r"खाने|खाना|खाली पेट|भोजन|नाश्ते|\bfood\b|\bmeal\b|dinner|lunch|breakfast|empty stomach"),
 ]
 
+def main_words(name: str) -> list[str]:
+    bare = glossary.FORM_PREFIX.sub("", name).strip().casefold()
+    return [w for w in re.split(r"[\s\-/]+", bare) if len(w) >= 4 and not w.isdigit()]
+
+
+def medicines_named(question: str, medicines: list[dict]) -> list[str]:
+    """Which medicines the (lower-cased) question names. A full name (without its Tab./Syp.
+    prefix) wins; otherwise a main word counts only if it belongs to exactly one medicine, so
+    "Sample A" and "Sample B" are never both matched by the word "sample"."""
+    full = [
+        m["id"] for m in medicines
+        if len(bare := glossary.FORM_PREFIX.sub("", m["name"] or "").strip().casefold()) >= 3 and bare in question
+    ]
+    if full:
+        return full
+    owners: dict[str, set[str]] = {}
+    for m in medicines:
+        for word in main_words(m["name"] or ""):
+            owners.setdefault(word, set()).add(m["id"])
+    found = {
+        next(iter(ids)) for word, ids in owners.items()
+        if len(ids) == 1 and re.search(rf"(?<![a-z]){re.escape(word)}", question)
+    }
+    return [m["id"] for m in medicines if m["id"] in found]
+
+
 def keyword_map(question: str, medicines: list[dict]) -> QuestionMap:
     q = question.casefold()
-    ids = [
-        m["id"]
-        for m in medicines
-        if len((m["name"] or "").strip()) >= 3 and m["name"].casefold() in q
-    ]
+    ids = medicines_named(q, medicines)
     kinds = {kind for kind, pattern in TYPE_WORDS if re.search(pattern, q)}
     tod = next((t for t in ("morning", "afternoon", "evening", "night") if re.search(SLOT_WORDS[t], q)), "none")
     if tod != "none":
@@ -105,7 +127,7 @@ def map_question(question: str, medicines: list[dict], notes: list[dict]) -> Que
 FIELDS = {
     "dose": ("dose", "raw_dose"),
     "schedule": ("timing", "raw_schedule"),
-    "food": ("how to take it with food", "raw_food"),
+    "food": ("food instruction", "raw_food"),
     "route": ("way of taking it", "raw_route"),
     "duration": ("number of days", "raw_duration"),
     "instructions": ("other instructions", "raw_instructions"),
@@ -129,7 +151,7 @@ AMBIGUOUS_HI = {
 }
 PATTERN = glossary.PATTERN
 SLOT = {"morning": 0, "afternoon": 1, "evening": 2, "night": 2}
-SLOT_HI = ["in the morning", "in the afternoon", "at night"]
+SLOT_HI = list(glossary.SLOT_LABEL)
 
 
 def written(evidence: dict, field: str, key: str):
@@ -192,7 +214,7 @@ def title_parts(line: dict) -> tuple[str, str]:
     evidence = line["evidence"]
     state, name = written(evidence, "name", "raw_name")
     if state != "ok":
-        return "This medicine (name unclear)", ""
+        return NAME_UNCLEAR, ""
     strength = written(evidence, "strength", "raw_strength")[1]
     shown = glossary.display_name(name)
     match = glossary.FORM_PREFIX.match(name)
@@ -216,6 +238,13 @@ class Answer(BaseModel):
     line_id: str | None = None
 
 
+NOT_STATED = "The time is not stated for:"
+NO_INFO = "there is no confirmed information yet."
+NAME_UNCLEAR = "This medicine (name unclear)"
+NO_PRESCRIPTION = "There is no prescription yet. Please add a photo of it first."
+WHICH_MEDICINE = "Which medicine are you asking about? Your prescription has:"
+DONT_KNOW = "I do not have this information, so I cannot answer it."
+ADD_ANSWER = "When you get their answer, you can add it here by speaking."
 SLOT_NAME = {"morning": "In the morning", "afternoon": "In the afternoon", "evening": "In the evening", "night": "At night"}
 SLOT_FOR = {"morning": "the morning", "afternoon": "the afternoon", "evening": "the evening", "night": "the night"}
 SLOT_WORDS = {  # words that place a stored instruction in the day (en, hi, gu, mr, pa)
@@ -276,11 +305,16 @@ def instruction(line: dict, fields) -> str:
     if line.get("clarification"):
         return plain(line["clarification"].strip(), line)
     evidence = line["evidence"]
+    counted = bool(PATTERN.search(slot_source(line)))  # "1-0-1" already says how many each time
     parts = []
     for field in fields:
         state, value = written(evidence, field, FIELDS[field][1])
-        if state == "ok" and not glossary.unresolved(value, oral(line)):
-            parts.append(plain(value, line))
+        if state != "ok" or glossary.unresolved(value, oral(line)):
+            continue
+        text = plain(value, line)
+        if field == "dose" and counted and re.fullmatch(r"1 (tablet|capsule)", text):
+            continue
+        parts.append(text)
     return ", ".join(parts)
 
 
@@ -288,7 +322,7 @@ def describe(line: dict, kind: str, notes: list[dict], note_ids: set[str]):
     """Plain sentences for one medicine, and whether anything was found for the patient."""
     name = title(line)
     if line["status"] == "held":
-        return [f"{name}: there is no confirmed information yet. {ASK_PROFESSIONAL}"], False
+        return [f"{name}: {NO_INFO} {ASK_PROFESSIONAL}"], False
     evidence = line["evidence"]
     sentences, found = [], False
     if kind != "other":
@@ -302,12 +336,31 @@ def describe(line: dict, kind: str, notes: list[dict], note_ids: set[str]):
             found = True
         unclear = [FIELDS[f][0] for f in fields if written(evidence, f, FIELDS[f][1])[0] == "unclear"]
         if unclear and not line.get("clarification"):
-            sentences.append(f"{name}: the {', '.join(unclear)} could not be read. {ASK_PROFESSIONAL}")
+            sentences += [f"{name}: {could_not_read(label)}" for label in unclear] + [ASK_PROFESSIONAL]
+    if body_found_strength_unreadable(line):
+        sentences.append(f"{name}: {could_not_read('strength')}")
     for note in notes:
         if note["line_id"] == line["id"] and (kind == "how_to_take" or note["id"] in note_ids):
             sentences.append(f"{name}: {end(note['text'])}")
             found = True
     return sentences, found
+
+
+def body_found_strength_unreadable(line: dict) -> bool:
+    """A printed strength that could not be read, and nobody has clarified the entry."""
+    return "strength" in line["evidence"].get("unclear_fields", []) and not line.get("clarification")
+
+
+def lead(tod: str) -> str:
+    return f"{SLOT_NAME[tod]} you need to take these medicines:"
+
+
+def none_for(tod: str) -> str:
+    return f"There is no medicine for {SLOT_FOR[tod]}."
+
+
+def could_not_read(label: str) -> str:
+    return f"the {label} could not be read."
 
 
 def by_time_of_day(lines: list[dict], tod: str):
@@ -324,34 +377,36 @@ def by_time_of_day(lines: list[dict], tod: str):
             m = None if line.get("clarification") else PATTERN.search(source)
             if m and int(m.group(SLOT[tod] + 1)):  # a 1-0-1 style count: say it for this slot
                 rest = instruction(line, ("food", "instructions"))
-                body = f"{m.group(SLOT[tod] + 1)} {SLOT_HI[SLOT[tod]]}" + (f", {rest}" if rest else "")
+                body = glossary.dose_phrase(m.group(SLOT[tod] + 1), SLOT_HI[SLOT[tod]]) + (f", {rest}" if rest else "")
             else:
                 body = instruction(line, everything)
             inside.append(f"{name}: {end(body)}" if body else f"{name}.")
+            if body_found_strength_unreadable(line):
+                inside.append(f"{name}: {could_not_read('strength')}")
         elif not slots:
             body = instruction(line, everything)
             body = body.rstrip("।.! ")
             unknown.append(f"{name} ({body})" if body else name)
     sentences = (
-        [f"{SLOT_NAME[tod]} you need to take these medicines:"] + inside
+        [lead(tod)] + inside
         if inside
-        else [f"There is no medicine for {SLOT_FOR[tod]}."]
+        else [none_for(tod)]
     )
     if unknown:
-        sentences.append("The time is not stated for: " + ", ".join(unknown) + ". " + ASK_PROFESSIONAL)
+        sentences.append(f"{NOT_STATED} " + ", ".join(unknown) + ". " + ASK_PROFESSIONAL)
     return sentences, True
 
 
 def compose_answer(lines: list[dict], notes: list[dict], mapped: QuestionMap) -> Answer:
     if not lines:
-        return Answer(text="There is no prescription yet. Please add a photo of it first.", answered=False)
+        return Answer(text=NO_PRESCRIPTION, answered=False)
     targets = [ln for ln in lines if ln["id"] in mapped.medicine_ids]
     if not targets and (len(lines) == 1 or mapped.time_of_day != "none"):
         targets = lines
     if not targets:
         names = "; ".join(title(ln) for ln in lines)
         return Answer(
-            text=f"Which medicine are you asking about? Your prescription has: {names}.", answered=False
+            text=f"{WHICH_MEDICINE} {names}.", answered=False
         )
     note_ids = set(mapped.note_ids)
     unchecked = any(ln["status"] != "approved" for ln in targets)
@@ -365,9 +420,9 @@ def compose_answer(lines: list[dict], notes: list[dict], mapped: QuestionMap) ->
             found = found or hit
     if not found:
         sentences = [
-            "I do not have this information, so I cannot answer it.",
+            DONT_KNOW,
             ASK_PROFESSIONAL,
-            "When you get their answer, you can add it here by speaking.",
+            ADD_ANSWER,
         ]
     else:
         if any(uses_glossary(ln) for ln in targets):
@@ -486,7 +541,7 @@ def hear(audio: UploadFile) -> tuple[str, str | None]:
     """(transcript, language the person spoke in)."""
     if not sarvam.enabled():
         raise HTTPException(
-            503, "Voice needs SARVAM_API_KEY. You can type your question instead."
+            503, "Sarvam key not set. Voice upload needs SARVAM_API_KEY; use your browser microphone or type instead."
         )
     payload = audio.file.read(MAX_AUDIO + 1)
     if len(payload) > MAX_AUDIO:
